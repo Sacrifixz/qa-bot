@@ -2,12 +2,14 @@ import os
 import asyncio
 import logging
 import re
+from aiohttp import web
 from aiogram import Bot, Dispatcher, Router, F
 from aiogram.filters import Command
 from aiogram.types import Message
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
+PORT = int(os.environ.get("PORT", "10000"))
 
 if not BOT_TOKEN or not ADMIN_ID:
     raise ValueError("Missing BOT_TOKEN or ADMIN_ID")
@@ -18,6 +20,8 @@ bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 dp.include_router(router)
 
+
+# === ТЕКСТЫ БОТА ===
 
 @router.message(Command("start"))
 async def cmd_start(message: Message):
@@ -58,8 +62,7 @@ async def handle_question(message: Message):
         await bot.send_message(ADMIN_ID, header, parse_mode="HTML")
         await message.forward(chat_id=ADMIN_ID)
         await message.answer(
-            "Ваш вопрос принят.\n"
-            "Ожидайте ответ в этом чате."
+            "Ваш вопрос принят.\nОжидайте ответ в этом чате."
         )
     except Exception as e:
         logging.error(e)
@@ -95,9 +98,25 @@ async def handle_answer(message: Message):
         await message.answer(f"Ошибка отправки: {e}")
 
 
-async def main():
-    await dp.start_polling(bot)
+# === WEB-СЕРВЕР (чтобы Render не убивал процесс) ===
+
+async def health(request):
+    return web.Response(text="OK")
+
+
+async def on_startup(app):
+    """Запускает polling бота при старте веб-сервера"""
+    asyncio.create_task(dp.start_polling(bot))
+    logging.info("🤖 Bot polling started")
+
+
+async def init_app():
+    app = web.Application()
+    app.router.add_get("/", health)
+    app.router.add_get("/health", health)
+    app.on_startup.append(on_startup)
+    return app
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    web.run_app(init_app(), host="0.0.0.0", port=PORT)

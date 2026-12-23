@@ -4,10 +4,17 @@ import logging
 import re
 from aiohttp import web
 from aiogram import Bot, Dispatcher, Router, F
-from aiogram.filters import Command, StateFilter
+from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import (
+    Message, 
+    CallbackQuery,
+    ReplyKeyboardMarkup, 
+    KeyboardButton, 
+    InlineKeyboardMarkup, 
+    InlineKeyboardButton
+)
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
@@ -197,14 +204,12 @@ async def process_question(message: Message, state: FSMContext):
     )
 
     try:
-        # Отправляем админу шапку + текст
         await bot.send_message(
             ADMIN_ID, 
             header, 
             parse_mode="HTML",
             reply_markup=get_admin_inline(user.id, nick)
         )
-        # Пересылаем само сообщение (если есть фото/документ — тоже придёт)
         await message.forward(chat_id=ADMIN_ID)
         
         await message.answer(
@@ -233,24 +238,21 @@ async def process_question(message: Message, state: FSMContext):
 async def admin_reply(message: Message):
     target_id = None
 
-    # Способ 1: из пересланного сообщения
     if message.reply_to_message.forward_from:
         target_id = message.reply_to_message.forward_from.id
     
-    # Способ 2: парсим ID из текста шапки
     if not target_id:
         match = re.search(r'ID:\s*<code>(\d+)</code>', message.reply_to_message.html_text or "")
         if match:
             target_id = int(match.group(1))
     
-    # Способ 3: парсим без HTML тегов
     if not target_id:
         match = re.search(r'ID:\s*(\d+)', message.reply_to_message.text or "")
         if match:
             target_id = int(match.group(1))
 
     if not target_id:
-        await message.answer("❌ Не удалось определить получателя. Попробуйте ответить на пересланное сообщение.")
+        await message.answer("❌ Не удалось определить получателя.")
         return
 
     try:
@@ -271,9 +273,9 @@ async def admin_reply(message: Message):
 # === CALLBACK ДЛЯ INLINE КНОПОК АДМИНА ===
 
 @router.callback_query(F.data.startswith("reply_"))
-async def callback_reply(callback: types.CallbackQuery):
+async def callback_reply(callback: CallbackQuery):
     user_id = callback.data.split("_")[1]
-    await callback.answer(f"Ответьте реплаем на это сообщение для пользователя {user_id}")
+    await callback.answer(f"Ответьте реплаем для пользователя {user_id}")
     await callback.message.answer(
         f"💬 Напишите ответ для пользователя <code>{user_id}</code> и отправьте его как ответ на это сообщение.",
         parse_mode="HTML"
@@ -281,7 +283,7 @@ async def callback_reply(callback: types.CallbackQuery):
 
 
 @router.callback_query(F.data.startswith("profile_"))
-async def callback_profile(callback: types.CallbackQuery):
+async def callback_profile(callback: CallbackQuery):
     user_id = callback.data.split("_")[1]
     await callback.answer()
     await callback.message.answer(
@@ -292,7 +294,7 @@ async def callback_profile(callback: types.CallbackQuery):
     )
 
 
-# === WEB-СЕРВЕР (чтобы Render не убивал процесс) ===
+# === WEB-СЕРВЕР ===
 
 async def health(request):
     return web.Response(text="OK")
